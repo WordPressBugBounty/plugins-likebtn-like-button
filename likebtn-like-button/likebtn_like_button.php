@@ -3,7 +3,7 @@
   Plugin Name: Like Button Rating ♥ LikeBtn
   Plugin URI: https://likebtn.com/en/wordpress-like-button-plugin
   Description: Add Like button to posts, pages, comments, WooCommerce, BuddyPress, bbPress, custom post types! Sort content by likes! Get instant stats and insights!
-  Version: 2.6.66
+  Version: 2.6.67
   Text Domain: likebtn-like-button
   Author: LikeBtn
   Author URI: https://likebtn.com
@@ -14,7 +14,7 @@
 // ini_set('error_reporting', E_ALL);
 
 // Plugin version
-define('LIKEBTN_VERSION', '2.6.66');
+define('LIKEBTN_VERSION', '2.6.67');
 // Current DB version
 define('LIKEBTN_DB_VERSION', 20);
 
@@ -2680,6 +2680,7 @@ function likebtn_admin_statistics() {
         <br/>
         <form method="post" action="" id="stats_actions_form">
             <input type="hidden" name="bulk_action" value="" id="stats_bulk_action" />
+            <?php wp_nonce_field('likebtn_bulk_action', 'likebtn_bulk_nonce'); ?>
         <?php if (count($statistics) && $p->total_pages > 0): ?>
             <div class="tablenav">
                 <input type="button" class="button-secondary likebtn_ttip" onclick="likebtnStatsBulkAction('reset', '<?php echo (int)get_option('likebtn_plan') ?>', '<?php _e("The votes count can not be recovered after resetting. Are you sure you want to reset likes and dislikes for the selected item(s)?", 'likebtn-like-button'); ?>')" value="<?php _e('Reset', 'likebtn-like-button'); ?>" title="<?php _e('Set to zero number of likes and dislikes for selected items', 'likebtn-like-button'); ?>">
@@ -2816,14 +2817,14 @@ function likebtn_admin_statistics() {
                             <?php if ($blogs && (int)$statistics_item->blog_id != 0 && $statistics_item->blog_id != $blog_id): ?>
                                 <?php echo esc_html($statistics_item->likes); ?>
                             <?php else: ?>
-                                <a href="javascript:statisticsEdit('<?php echo esc_attr($entity_name) ?>', '<?php echo esc_attr($statistics_item->post_id); ?>', 'like', '<?php echo esc_attr($statistics_item->likes); ?>', '<?php echo esc_attr(get_option('likebtn_plan')); ?>', '<?php _e('Enter new value:', 'likebtn-like-button') ?>', '<?php _e('Upgrade your website plan to the ULTRA plan to use the feature', 'likebtn-like-button') ?>', '<?php _e('Error occured. Please, try again later.', 'likebtn-like-button') ?>', '<?php echo  wp_create_nonce('likebtn_edit_item'); ?>');void(0);" title="<?php _e('Click to change', 'likebtn-like-button') ?>" class="item_like likebtn_ttip"><?php echo esc_attr($statistics_item->likes); ?></a>
+                                <a href="javascript:statisticsEdit('<?php echo esc_attr(esc_js($entity_name)) ?>', '<?php echo esc_attr(esc_js($statistics_item->post_id)); ?>', 'like', '<?php echo esc_attr(esc_js($statistics_item->likes)); ?>', '<?php echo esc_attr(get_option('likebtn_plan')); ?>', '<?php _e('Enter new value:', 'likebtn-like-button') ?>', '<?php _e('Upgrade your website plan to the ULTRA plan to use the feature', 'likebtn-like-button') ?>', '<?php _e('Error occured. Please, try again later.', 'likebtn-like-button') ?>', '<?php echo  wp_create_nonce('likebtn_edit_item'); ?>');void(0);" title="<?php _e('Click to change', 'likebtn-like-button') ?>" class="item_like likebtn_ttip"><?php echo esc_attr($statistics_item->likes); ?></a>
                             <?php endif ?>
                         </td>
                         <td>
                             <?php if ($blogs && (int)$statistics_item->blog_id != 0 && $statistics_item->blog_id != $blog_id): ?>
                                 <?php echo esc_html($statistics_item->dislikes); ?>
                             <?php else: ?>
-                                <a href="javascript:statisticsEdit('<?php echo esc_attr($entity_name) ?>', '<?php echo esc_attr($statistics_item->post_id); ?>', 'dislike', '<?php echo esc_attr($statistics_item->dislikes); ?>', '<?php echo esc_attr(get_option('likebtn_plan')); ?>', '<?php _e('Enter new value:', 'likebtn-like-button') ?>', '<?php _e('Upgrade your website plan to the ULTRA plan to use the feature', 'likebtn-like-button') ?>', '<?php _e('Error occured. Please, try again later.', 'likebtn-like-button') ?>', '<?php echo  wp_create_nonce('likebtn_edit_item'); ?>');void(0);" title="<?php _e('Click to change', 'likebtn-like-button') ?>" class="item_dislike likebtn_ttip"><?php echo esc_attr($statistics_item->dislikes); ?></a>
+                                <a href="javascript:statisticsEdit('<?php echo esc_attr(esc_js($entity_name)) ?>', '<?php echo esc_attr(esc_js($statistics_item->post_id)); ?>', 'dislike', '<?php echo esc_attr(esc_js($statistics_item->dislikes)); ?>', '<?php echo esc_attr(get_option('likebtn_plan')); ?>', '<?php _e('Enter new value:', 'likebtn-like-button') ?>', '<?php _e('Upgrade your website plan to the ULTRA plan to use the feature', 'likebtn-like-button') ?>', '<?php _e('Error occured. Please, try again later.', 'likebtn-like-button') ?>', '<?php echo  wp_create_nonce('likebtn_edit_item'); ?>');void(0);" title="<?php _e('Click to change', 'likebtn-like-button') ?>" class="item_dislike likebtn_ttip"><?php echo esc_attr($statistics_item->dislikes); ?></a>
                             <?php endif ?>
                         </td>
                         <td><?php echo esc_html($statistics_item->likes_minus_dislikes); ?></td>
@@ -3551,9 +3552,16 @@ function _likebtn_bulk_actions()
     $entity_name = _likebtn_statistics_entity();
 
     // Resettings
-    if (empty($_POST['bulk_action']) || empty($_POST['item']) ) {
+    if (empty($_POST['bulk_action']) || empty($_POST['item']) || !is_array($_POST['item'])) {
         return false;
     }
+
+    // Bulk actions modify statistics: only administrators are allowed to run them.
+    // This function is called on init for every admin-ajax.php request including unauthenticated ones.
+    if (!current_user_can('manage_options')) {
+        return false;
+    }
+    check_admin_referer('likebtn_bulk_action', 'likebtn_bulk_nonce');
 
     $items = array();
     foreach ($_POST['item'] as $item) {
@@ -5368,7 +5376,7 @@ function likebtn_edit_item_callback()
 
     $value = '';
     if (isset($_POST['value'])) {
-        $value = abs($_POST['value']);
+        $value = abs((int)$_POST['value']);
     }
 
     require_once(dirname(__FILE__) . '/likebtn_like_button.class.php');
